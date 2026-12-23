@@ -14,6 +14,11 @@ class EufyCloudLightsPlatform {
     this.api = api;
     this.accessories = [];
     this.handlers = [];
+    this._stateListener = (report) => {
+      for (const handler of this.handlers) {
+        if (handler.sn === report.deviceSn) handler.updateReportedState(report);
+      }
+    };
 
     if (!this.config.email || !this.config.password) {
       this.log.error('EufyCloudLights: "email" and "password" are required — platform disabled.');
@@ -32,7 +37,12 @@ class EufyCloudLightsPlatform {
     });
 
     this.api.on('didFinishLaunching', () => this.discoverDevices());
-    this.api.on('shutdown', () => { try { this.client && this.client.close(); } catch (_) { /* ignore */ } });
+    this.api.on('shutdown', () => {
+      this.client.eufy?.off('smartLightState', this._stateListener);
+      Promise.all(this.handlers.map((handler) => handler.shutdown()))
+        .then(() => this.client.close())
+        .catch((e) => this.log.warn(`EufyCloudLights: shutdown failed: ${e.message}`));
+    });
   }
 
   configureAccessory(accessory) {
@@ -51,6 +61,9 @@ class EufyCloudLightsPlatform {
       this.log.warn('EufyCloudLights: no smart-light devices found on the account.');
       return;
     }
+
+    this.client.eufy.off('smartLightState', this._stateListener);
+    this.client.eufy.on('smartLightState', this._stateListener);
 
     const valid = new Set();
     for (const l of lights) {

@@ -59,13 +59,15 @@ Homebridge and the plugin reuses the session.
 
 - **Color** needs the strip's segment count, which arrives on the light's realtime channel shortly
   after connecting — the first color command may take a moment or retry once.
-- State is **optimistic**: the light isn't reliably readable, so HomeKit reflects the last command
-  sent (persisted across restarts).
+- **Power and brightness** use the device's reported state at startup and update in HomeKit when
+  eufy's realtime channel reports changes, including changes made in the eufy app. Commands are
+  optimistic until a report arrives; if the device does not report, the actual state is unknown.
+- **Color** remains optimistic: eufy does not report the current RGB color.
 
 ## Development
 
 ```bash
-npm run selftest   # checks the HSV->RGB conversion (no account/device needed)
+npm run selftest   # checks color conversion and HomeKit state sync (no account/device needed)
 ```
 
 Cloud control is provided by [`@mega-yfue/eufy-sdk`](https://github.com/mega-yfue/eufy-sdk).

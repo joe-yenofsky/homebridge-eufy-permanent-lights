@@ -4,8 +4,8 @@ const { hsvToRgb } = require('../color');
 
 const APPLY_DEBOUNCE_MS = 200;
 
-// One HomeKit Lightbulb backed by a cloud smart light (dev.smartLight()). State is optimistic:
-// the device's real state arrives only over realtime MQTT, so HomeKit reflects the last command.
+// One HomeKit Lightbulb backed by a cloud smart light (dev.smartLight()).
+// Commands are optimistic until the device reports its power and brightness over realtime MQTT.
 class EufyCloudLightAccessory {
   constructor(platform, accessory, ctx) {
     this.platform = platform;
@@ -40,27 +40,43 @@ class EufyCloudLightAccessory {
     svc.getCharacteristic(Characteristic.Saturation)
       .onGet(() => this.state.saturation)
       .onSet((v) => { this.state.saturation = v; this._dirty.color = true; this._schedule(); });
+
+    this.updateReportedState(this._light());
   }
 
   _light() { return this.device.smartLight(); }
 
+  updateReportedState(report) {
+    const { Characteristic } = this.platform.api.hap;
+    if (typeof report.power === 'boolean') {
+      this.state.on = report.power;
+      this.service.updateCharacteristic(Characteristic.On, report.power);
+    }
+    if (typeof report.brightness === 'number' && Number.isFinite(report.brightness)
+      && report.brightness >= 0 && report.brightness <= 100) {
+      this.state.brightness = report.brightness;
+      this.service.updateCharacteristic(Characteristic.Brightness, report.brightness);
+    }
+  }
+
   _schedule() {
     if (this._timer) clearTimeout(this._timer);
+    const state = { ...this.state };
     this._timer = setTimeout(() => {
-      this._apply().catch((e) => this.log.warn(`[${this.displayName}] apply failed: ${e.message}`));
+      this._apply(state).catch((e) => this.log.warn(`[${this.displayName}] apply failed: ${e.message}`));
     }, APPLY_DEBOUNCE_MS);
   }
 
-  async _apply() {
+  async _apply(state = this.state) {
     const dirty = this._dirty;
     this._dirty = { power: false, brightness: false, color: false };
     const light = this._light();
 
-    if (!this.state.on) { await light.off(); return; }
+    if (!state.on) { await light.off(); return; }
     if (dirty.power) await light.on();
-    if (dirty.brightness) await light.setBrightness(Math.max(0, Math.min(100, Math.round(this.state.brightness))));
+    if (dirty.brightness) await light.setBrightness(Math.max(0, Math.min(100, Math.round(state.brightness))));
     if (dirty.color) {
-      const [r, g, b] = hsvToRgb(this.state.hue, this.state.saturation, 100);
+      const [r, g, b] = hsvToRgb(state.hue, state.saturation, 100);
       await this._setColorSafe(light, { red: r, green: g, blue: b });
     }
   }

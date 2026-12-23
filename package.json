@@ -27,7 +27,7 @@
     "README.md"
   ],
   "scripts": {
-    "selftest": "node test/selftest.js",
+    "selftest": "node test/selftest.js && node --test test/cloud-state.js",
     "cloud-login": "node scripts/cloud-login.mjs"
   }
 }
